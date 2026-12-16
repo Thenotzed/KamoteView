@@ -5,28 +5,60 @@ export interface HumanPartSpec {
 }
 
 export interface HumanLayout {
-  torso: HumanPartSpec;
   head: HumanPartSpec;
-  leftArm: HumanPartSpec;
-  rightArm: HumanPartSpec;
-  leftLeg: HumanPartSpec;
-  rightLeg: HumanPartSpec;
+  torso: HumanPartSpec;
+  leftUpperArm: HumanPartSpec;
+  leftForearm: HumanPartSpec;
+  rightUpperArm: HumanPartSpec;
+  rightForearm: HumanPartSpec;
+  leftThigh: HumanPartSpec;
+  leftShin: HumanPartSpec;
+  rightThigh: HumanPartSpec;
+  rightShin: HumanPartSpec;
 }
 
 /**
- * Shared 6-block proportions scaled from entity height (1.2m baseline = child).
- * Both the standing visual mesh and the swap-on-impact ragdoll use this exact layout.
+ * Shared 10-part articulated proportions scaled from entity height (1.2m = child).
+ * Small 2-3cm gaps between segments prevent Rapier collider overlap on spawn.
  */
 export function getHumanPartLayout(height: number): HumanLayout {
   const s = height / 1.2;
 
   return {
-    torso: { size: [0.3 * s, 0.42 * s, 0.18 * s], offset: [0, 0.04 * s, 0] },
-    head: { size: [0.22 * s, 0.22 * s, 0.22 * s], offset: [0, 0.39 * s, 0] },
-    leftArm: { size: [0.11 * s, 0.38 * s, 0.12 * s], offset: [-0.23 * s, 0.04 * s, 0] },
-    rightArm: { size: [0.11 * s, 0.38 * s, 0.12 * s], offset: [0.23 * s, 0.04 * s, 0] },
-    leftLeg: { size: [0.13 * s, 0.4 * s, 0.14 * s], offset: [-0.09 * s, -0.4 * s, 0] },
-    rightLeg: { size: [0.13 * s, 0.4 * s, 0.14 * s], offset: [0.09 * s, -0.4 * s, 0] },
+    head: { size: [0.22 * s, 0.22 * s, 0.22 * s], offset: [0, 0.42 * s, 0] },
+    torso: { size: [0.3 * s, 0.4 * s, 0.18 * s], offset: [0, 0.08 * s, 0] },
+    leftUpperArm: {
+      size: [0.1 * s, 0.19 * s, 0.1 * s],
+      offset: [-0.22 * s, 0.17 * s, 0],
+    },
+    leftForearm: {
+      size: [0.09 * s, 0.18 * s, 0.09 * s],
+      offset: [-0.22 * s, -0.04 * s, 0],
+    },
+    rightUpperArm: {
+      size: [0.1 * s, 0.19 * s, 0.1 * s],
+      offset: [0.22 * s, 0.17 * s, 0],
+    },
+    rightForearm: {
+      size: [0.09 * s, 0.18 * s, 0.09 * s],
+      offset: [0.22 * s, -0.04 * s, 0],
+    },
+    leftThigh: {
+      size: [0.12 * s, 0.21 * s, 0.13 * s],
+      offset: [-0.09 * s, -0.25 * s, 0],
+    },
+    leftShin: {
+      size: [0.11 * s, 0.21 * s, 0.12 * s],
+      offset: [-0.09 * s, -0.49 * s, 0],
+    },
+    rightThigh: {
+      size: [0.12 * s, 0.21 * s, 0.13 * s],
+      offset: [0.09 * s, -0.25 * s, 0],
+    },
+    rightShin: {
+      size: [0.11 * s, 0.21 * s, 0.12 * s],
+      offset: [0.09 * s, -0.49 * s, 0],
+    },
   };
 }
 
@@ -36,7 +68,7 @@ interface HumanMeshProps {
 }
 
 /**
- * Standing block-limb human (used for child and pedestrian before impact).
+ * Standing 10-part block-limb human (used for child and pedestrian before impact).
  */
 export function HumanMesh({ height, color }: HumanMeshProps) {
   const parts = getHumanPartLayout(height);
@@ -51,21 +83,37 @@ export function HumanMesh({ height, color }: HumanMeshProps) {
         <boxGeometry args={parts.torso.size} />
         <meshStandardMaterial color={color} />
       </mesh>
-      <mesh position={parts.leftArm.offset} castShadow>
-        <boxGeometry args={parts.leftArm.size} />
+      <mesh position={parts.leftUpperArm.offset} castShadow>
+        <boxGeometry args={parts.leftUpperArm.size} />
         <meshStandardMaterial color={color} />
       </mesh>
-      <mesh position={parts.rightArm.offset} castShadow>
-        <boxGeometry args={parts.rightArm.size} />
+      <mesh position={parts.leftForearm.offset} castShadow>
+        <boxGeometry args={parts.leftForearm.size} />
+        <meshStandardMaterial color="#fdba74" />
+      </mesh>
+      <mesh position={parts.rightUpperArm.offset} castShadow>
+        <boxGeometry args={parts.rightUpperArm.size} />
         <meshStandardMaterial color={color} />
       </mesh>
-      <mesh position={parts.leftLeg.offset} castShadow>
-        <boxGeometry args={parts.leftLeg.size} />
+      <mesh position={parts.rightForearm.offset} castShadow>
+        <boxGeometry args={parts.rightForearm.size} />
+        <meshStandardMaterial color="#fdba74" />
+      </mesh>
+      <mesh position={parts.leftThigh.offset} castShadow>
+        <boxGeometry args={parts.leftThigh.size} />
         <meshStandardMaterial color="#1e293b" />
       </mesh>
-      <mesh position={parts.rightLeg.offset} castShadow>
-        <boxGeometry args={parts.rightLeg.size} />
+      <mesh position={parts.leftShin.offset} castShadow>
+        <boxGeometry args={parts.leftShin.size} />
+        <meshStandardMaterial color="#334155" />
+      </mesh>
+      <mesh position={parts.rightThigh.offset} castShadow>
+        <boxGeometry args={parts.rightThigh.size} />
         <meshStandardMaterial color="#1e293b" />
+      </mesh>
+      <mesh position={parts.rightShin.offset} castShadow>
+        <boxGeometry args={parts.rightShin.size} />
+        <meshStandardMaterial color="#334155" />
       </mesh>
     </group>
   );

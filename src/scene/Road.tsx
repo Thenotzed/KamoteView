@@ -9,10 +9,15 @@ export function Road() {
   const { laneCount, laneWidth, roadLength } = useSimStore((s) => s.road);
   const totalWidth = laneCount * laneWidth;
 
-  // Generate X positions for the dashed lines between adjacent lanes
-  const dividerPositions: number[] = [];
+  // Generate X positions and colors for dividers between adjacent lanes.
+  // Center divider is yellow; additional multi-lane dividers are crisp white.
+  const dividers: Array<{ x: number; color: string }> = [];
   for (let i = 1; i < laneCount; i++) {
-    dividerPositions.push(-totalWidth / 2 + i * laneWidth);
+    const isCenter = i === laneCount / 2;
+    dividers.push({
+      x: -totalWidth / 2 + i * laneWidth,
+      color: isCenter ? '#facc15' : '#cbd5e1',
+    });
   }
 
   return (
@@ -40,10 +45,10 @@ export function Road() {
       ))}
 
       {/* Inner lane divider lines */}
-      {dividerPositions.map((x, idx) => (
-        <mesh key={idx} position={[x, 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      {dividers.map((div, idx) => (
+        <mesh key={idx} position={[div.x, 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <planeGeometry args={[0.12, roadLength]} />
-          <meshStandardMaterial color="#facc15" />
+          <meshStandardMaterial color={div.color} />
         </mesh>
       ))}
     </group>

@@ -1,6 +1,16 @@
 import { create } from 'zustand';
 import { ENTITY_PRESETS } from '../data/presets';
-import type { CameraMode, EntityKind, RoadConfig, SimEntity } from '../types/simulation';
+import { ROAD_PRESETS, SCENARIO_PRESETS } from '../data/roads';
+import type {
+  AppScreen,
+  CameraMode,
+  DriverStatus,
+  EntityKind,
+  ImpactReport,
+  RoadConfig,
+  RoadPresetId,
+  SimEntity,
+} from '../types/simulation';
 
 /**
  * Helper to compute the center X coordinate of a 0-indexed lane.
@@ -10,12 +20,6 @@ export function getLaneCenterX(laneIndex: number, road: RoadConfig): number {
   const totalWidth = road.laneCount * road.laneWidth;
   return -totalWidth / 2 + road.laneWidth * (laneIndex + 0.5);
 }
-
-const DEFAULT_ROAD: RoadConfig = {
-  laneCount: 2,
-  laneWidth: 3.5,
-  roadLength: 120,
-};
 
 function makeEntity(
   id: string,
@@ -37,44 +41,81 @@ function makeEntity(
   };
 }
 
-function createStarterEntities(road: RoadConfig): SimEntity[] {
-  return [
-    // Right lane (1): Dashcam sedan -> child ragdoll -> road barrier
-    makeEntity('dashcam-sedan', 'sedan', 1, 35, road, 14, true),
-    makeEntity('crossing-child', 'child', 1, 8, road, 0),
-    makeEntity('road-barrier', 'barrier', 1, -10, road, 0),
+function buildEntities(
+  road: RoadConfig,
+  vehicle: EntityKind,
+  target: EntityKind,
+  speedKmh: number,
+): SimEntity[] {
+  const activeLane = road.laneCount - 1;
+  const speedMs = speedKmh / 3.6;
 
-    // Left lane (0): Parked PH vehicle lineup to inspect in 3D Orbit
-    makeEntity('showcase-scooter', 'scooter', 0, 24, road),
-    makeEntity('showcase-tmx', 'motorcycle_tmx', 0, 18, road),
-    makeEntity('showcase-toda', 'tricycle_commuter', 0, 11, road),
-    makeEntity('showcase-cargo-trike', 'tricycle_cargo', 0, 4, road),
-    makeEntity('showcase-truck', 'truck', 0, -6, road),
+  return [
+    makeEntity('driver-vehicle', vehicle, activeLane, 34, road, speedMs, true),
+    makeEntity('target-entity', target, activeLane, 6, road, 0),
   ];
 }
 
+const INITIAL_ROAD_ID: RoadPresetId = 'barangay_2lane';
+const INITIAL_ROAD = ROAD_PRESETS[INITIAL_ROAD_ID];
+const INITIAL_VEHICLE: EntityKind = 'sedan';
+const INITIAL_TARGET: EntityKind = 'child';
+const INITIAL_SPEED_KMH = 45;
+
 interface SimState {
+  screen: AppScreen;
   cameraMode: CameraMode;
   isRunning: boolean;
   /** Incrementing this forces React to remount physics bodies back at startPosition */
   resetCount: number;
+  selectedRoadId: RoadPresetId;
+  selectedVehicle: EntityKind;
+  selectedTarget: EntityKind;
+  vehicleSpeedKmh: number;
+  selectedScenarioId: string | null;
   road: RoadConfig;
   entities: SimEntity[];
+  lastImpact: ImpactReport | null;
+  liveSpeedKmh: number;
+  driverStatus: DriverStatus;
 
+  setCameraMode: (mode: CameraMode) => void;
   toggleCamera: () => void;
   toggleRunning: () => void;
   resetSimulation: () => void;
-
-  // TODO (Exercise 2): Add setLaneCount(count: number)
-  // TODO (Exercise 3): Add spawnEntity(kind: EntityKind, laneIndex: number, z: number)
+  selectRoad: (roadId: RoadPresetId) => void;
+  selectVehicle: (kind: EntityKind) => void;
+  selectTarget: (kind: EntityKind) => void;
+  setVehicleSpeedKmh: (kmh: number) => void;
+  applyScenario: (scenarioId: string) => void;
+  launchSimulation: () => void;
+  openTitleScreen: () => void;
+  recordImpact: (report: ImpactReport) => void;
+  setDriverTelemetry: (speedKmh: number, status: DriverStatus) => void;
 }
 
 export const useSimStore = create<SimState>((set) => ({
+  screen: 'title',
   cameraMode: 'orbit',
   isRunning: false,
   resetCount: 0,
-  road: DEFAULT_ROAD,
-  entities: createStarterEntities(DEFAULT_ROAD),
+  selectedRoadId: INITIAL_ROAD_ID,
+  selectedVehicle: INITIAL_VEHICLE,
+  selectedTarget: INITIAL_TARGET,
+  vehicleSpeedKmh: INITIAL_SPEED_KMH,
+  selectedScenarioId: 'child-crossing',
+  road: INITIAL_ROAD,
+  entities: buildEntities(
+    INITIAL_ROAD,
+    INITIAL_VEHICLE,
+    INITIAL_TARGET,
+    INITIAL_SPEED_KMH,
+  ),
+  lastImpact: null,
+  liveSpeedKmh: INITIAL_SPEED_KMH,
+  driverStatus: 'ready',
+
+  setCameraMode: (cameraMode) => set({ cameraMode }),
 
   toggleCamera: () =>
     set((state) => ({
@@ -90,6 +131,148 @@ export const useSimStore = create<SimState>((set) => ({
     set((state) => ({
       isRunning: false,
       resetCount: state.resetCount + 1,
-      entities: createStarterEntities(state.road),
+      lastImpact: null,
+      liveSpeedKmh: state.vehicleSpeedKmh,
+      driverStatus: 'ready',
+      entities: buildEntities(
+        state.road,
+        state.selectedVehicle,
+        state.selectedTarget,
+        state.vehicleSpeedKmh,
+      ),
     })),
+
+  selectRoad: (roadId) =>
+    set((state) => {
+      const road = ROAD_PRESETS[roadId];
+      return {
+        selectedRoadId: roadId,
+        selectedScenarioId: null,
+        road,
+        isRunning: false,
+        resetCount: state.resetCount + 1,
+        lastImpact: null,
+        liveSpeedKmh: state.vehicleSpeedKmh,
+        driverStatus: 'ready',
+        entities: buildEntities(
+          road,
+          state.selectedVehicle,
+          state.selectedTarget,
+          state.vehicleSpeedKmh,
+        ),
+      };
+    }),
+
+  selectVehicle: (kind) =>
+    set((state) => {
+      const speedKmh = Math.round(ENTITY_PRESETS[kind].defaultSpeed * 3.6);
+      return {
+        selectedVehicle: kind,
+        vehicleSpeedKmh: speedKmh,
+        selectedScenarioId: null,
+        isRunning: false,
+        resetCount: state.resetCount + 1,
+        lastImpact: null,
+        liveSpeedKmh: speedKmh,
+        driverStatus: 'ready',
+        entities: buildEntities(state.road, kind, state.selectedTarget, speedKmh),
+      };
+    }),
+
+  selectTarget: (kind) =>
+    set((state) => ({
+      selectedTarget: kind,
+      selectedScenarioId: null,
+      isRunning: false,
+      resetCount: state.resetCount + 1,
+      lastImpact: null,
+      liveSpeedKmh: state.vehicleSpeedKmh,
+      driverStatus: 'ready',
+      entities: buildEntities(
+        state.road,
+        state.selectedVehicle,
+        kind,
+        state.vehicleSpeedKmh,
+      ),
+    })),
+
+  setVehicleSpeedKmh: (kmh) =>
+    set((state) => ({
+      vehicleSpeedKmh: kmh,
+      selectedScenarioId: null,
+      isRunning: false,
+      resetCount: state.resetCount + 1,
+      lastImpact: null,
+      liveSpeedKmh: kmh,
+      driverStatus: 'ready',
+      entities: buildEntities(
+        state.road,
+        state.selectedVehicle,
+        state.selectedTarget,
+        kmh,
+      ),
+    })),
+
+  applyScenario: (scenarioId) =>
+    set((state) => {
+      const scenario = SCENARIO_PRESETS.find((s) => s.id === scenarioId);
+      if (!scenario) return state;
+
+      const road = ROAD_PRESETS[scenario.roadId];
+      return {
+        selectedScenarioId: scenario.id,
+        selectedRoadId: scenario.roadId,
+        selectedVehicle: scenario.vehicle,
+        selectedTarget: scenario.target,
+        vehicleSpeedKmh: scenario.speedKmh,
+        road,
+        isRunning: false,
+        resetCount: state.resetCount + 1,
+        lastImpact: null,
+        liveSpeedKmh: scenario.speedKmh,
+        driverStatus: 'ready',
+        entities: buildEntities(
+          road,
+          scenario.vehicle,
+          scenario.target,
+          scenario.speedKmh,
+        ),
+      };
+    }),
+
+  launchSimulation: () =>
+    set((state) => ({
+      screen: 'simulator',
+      isRunning: false,
+      resetCount: state.resetCount + 1,
+      lastImpact: null,
+      liveSpeedKmh: state.vehicleSpeedKmh,
+      driverStatus: 'ready',
+    })),
+
+  openTitleScreen: () =>
+    set((state) => ({
+      screen: 'title',
+      isRunning: false,
+      resetCount: state.resetCount + 1,
+      lastImpact: null,
+      liveSpeedKmh: state.vehicleSpeedKmh,
+      driverStatus: 'ready',
+      entities: buildEntities(
+        state.road,
+        state.selectedVehicle,
+        state.selectedTarget,
+        state.vehicleSpeedKmh,
+      ),
+    })),
+
+  recordImpact: (report) => set({ lastImpact: report }),
+
+  setDriverTelemetry: (speedKmh, status) =>
+    set((state) => {
+      if (state.liveSpeedKmh === speedKmh && state.driverStatus === status) {
+        return state;
+      }
+      return { liveSpeedKmh: speedKmh, driverStatus: status };
+    }),
 }));

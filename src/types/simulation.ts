@@ -6,7 +6,15 @@
  *   Z = backward (+) / forward (-) down the road
  */
 
+export type AppScreen = 'title' | 'simulator';
+
 export type CameraMode = 'orbit' | 'dashcam';
+
+export type RoadPresetId =
+  | 'barangay_2lane'
+  | 'provincial_2lane'
+  | 'national_highway_4lane'
+  | 'city_avenue_6lane';
 
 /** All supported road entities in KamoteView. */
 export type EntityKind =
@@ -42,6 +50,22 @@ export interface RoadConfig {
   roadLength: number;
 }
 
+export interface RoadPreset extends RoadConfig {
+  id: RoadPresetId;
+  name: string;
+  description: string;
+}
+
+export interface ScenarioPreset {
+  id: string;
+  title: string;
+  description: string;
+  roadId: RoadPresetId;
+  vehicle: EntityKind;
+  target: EntityKind;
+  speedKmh: number;
+}
+
 export interface SimEntity {
   id: string;
   kind: EntityKind;
@@ -51,4 +75,21 @@ export interface SimEntity {
   speed: number;
   /** If true, the dashcam attaches to this entity's windshield */
   isDashcamHost?: boolean;
+}
+
+export type DriverStatus = 'ready' | 'cruising' | 'braking' | 'stopped';
+
+export interface ImpactReport {
+  attackerLabel: string;
+  targetLabel: string;
+  attackerMass: number;
+  targetMass: number;
+  closingSpeedKmh: number;
+  momentumSpeedDropKmh: number;
+  impactEnergyKj: number;
+  peakForceKn: number;
+  targetPeakG: number;
+  attackerCrumplePct: number;
+  targetCrumplePct: number;
+  estBrakingMeters: number;
 }

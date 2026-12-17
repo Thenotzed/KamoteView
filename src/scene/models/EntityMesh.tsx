@@ -45,7 +45,7 @@ function renderModel(
       return (
         <mesh castShadow receiveShadow>
           <boxGeometry args={size} />
-          <meshStandardMaterial color={color} />
+          <meshStandardMaterial color={color} flatShading />
         </mesh>
       );
   }

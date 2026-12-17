@@ -8,7 +8,7 @@
 
 export type AppScreen = 'title' | 'simulator';
 
-export type CameraMode = 'orbit' | 'dashcam';
+export type CameraMode = 'orbit' | 'dashcam' | 'target';
 
 export type RoadPresetId =
   | 'barangay_2lane'
@@ -75,6 +75,8 @@ export interface SimEntity {
   speed: number;
   /** If true, the dashcam attaches to this entity's windshield */
   isDashcamHost?: boolean;
+  /** If true, Target POV tracks this entity's head (including ragdoll tumble) */
+  isTargetPovHost?: boolean;
 }
 
 export type DriverStatus = 'ready' | 'cruising' | 'braking' | 'stopped';

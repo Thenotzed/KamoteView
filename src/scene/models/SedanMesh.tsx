@@ -19,26 +19,26 @@ export function SedanMesh({ size, color }: ModelProps) {
       {/* Lower body chassis */}
       <mesh position={[0, groundY + 0.52, 0]} castShadow receiveShadow>
         <boxGeometry args={[w, 0.56, l]} />
-        <meshStandardMaterial color={color} />
+        <meshStandardMaterial color={color} flatShading />
       </mesh>
 
       {/* Raised cabin */}
       <mesh position={[0, groundY + 1.05, 0.25]} castShadow receiveShadow>
         <boxGeometry args={[w * 0.84, 0.52, l * 0.48]} />
-        <meshStandardMaterial color={color} />
+        <meshStandardMaterial color={color} flatShading />
       </mesh>
 
       {/* Front & rear tinted glass */}
       <mesh position={[0, groundY + 1.06, 0.25]}>
         <boxGeometry args={[w * 0.86, 0.36, l * 0.44]} />
-        <meshStandardMaterial color="#0f172a" />
+        <meshStandardMaterial color="#0f172a" flatShading />
       </mesh>
 
       {/* Headlights (-Z) */}
       {[-w * 0.34, w * 0.34].map((x, idx) => (
         <mesh key={`hl-${idx}`} position={[x, groundY + 0.54, -l / 2 - 0.01]}>
           <boxGeometry args={[0.28, 0.14, 0.04]} />
-          <meshStandardMaterial color="#fde047" emissive="#facc15" emissiveIntensity={0.6} />
+          <meshStandardMaterial color="#fde047" emissive="#facc15" emissiveIntensity={0.6} flatShading />
         </mesh>
       ))}
 
@@ -46,7 +46,7 @@ export function SedanMesh({ size, color }: ModelProps) {
       {[-w * 0.34, w * 0.34].map((x, idx) => (
         <mesh key={`tl-${idx}`} position={[x, groundY + 0.56, l / 2 + 0.01]}>
           <boxGeometry args={[0.3, 0.14, 0.04]} />
-          <meshStandardMaterial color="#ef4444" emissive="#dc2626" emissiveIntensity={0.5} />
+          <meshStandardMaterial color="#ef4444" emissive="#dc2626" emissiveIntensity={0.5} flatShading />
         </mesh>
       ))}
 
@@ -64,7 +64,7 @@ export function SedanMesh({ size, color }: ModelProps) {
           castShadow
         >
           <cylinderGeometry args={[wheelR, wheelR, wheelW, 12]} />
-          <meshStandardMaterial color="#111827" />
+          <meshStandardMaterial color="#111827" flatShading />
         </mesh>
       ))}
     </group>

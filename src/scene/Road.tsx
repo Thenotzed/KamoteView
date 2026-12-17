@@ -26,21 +26,21 @@ export function Road() {
       <RigidBody type="fixed" name="road" friction={0.8}>
         <mesh position={[0, -0.25, 0]} receiveShadow>
           <boxGeometry args={[totalWidth + 6, 0.5, roadLength]} />
-          <meshStandardMaterial color="#1f2937" />
+          <meshStandardMaterial color="#1f2937" flatShading />
         </mesh>
       </RigidBody>
 
       {/* Road asphalt visual plane slightly above ground */}
       <mesh position={[0, 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[totalWidth, roadLength]} />
-        <meshStandardMaterial color="#334155" />
+        <meshStandardMaterial color="#334155" flatShading />
       </mesh>
 
       {/* Outer solid white edge lines */}
       {[-totalWidth / 2 + 0.1, totalWidth / 2 - 0.1].map((x, idx) => (
         <mesh key={idx} position={[x, 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <planeGeometry args={[0.15, roadLength]} />
-          <meshStandardMaterial color="#e2e8f0" />
+          <meshStandardMaterial color="#e2e8f0" flatShading />
         </mesh>
       ))}
 
@@ -48,7 +48,7 @@ export function Road() {
       {dividers.map((div, idx) => (
         <mesh key={idx} position={[div.x, 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <planeGeometry args={[0.12, roadLength]} />
-          <meshStandardMaterial color={div.color} />
+          <meshStandardMaterial color={div.color} flatShading />
         </mesh>
       ))}
     </group>

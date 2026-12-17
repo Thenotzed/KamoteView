@@ -10,6 +10,31 @@ export interface BrokenJoints {
   rightKnee: boolean;
 }
 
+export type RagdollZone = 'head' | 'torso' | 'arms' | 'legs';
+
+export type RagdollLimbId =
+  | 'head'
+  | 'leftUpperArm'
+  | 'leftForearm'
+  | 'rightUpperArm'
+  | 'rightForearm'
+  | 'leftThigh'
+  | 'leftShin'
+  | 'rightThigh'
+  | 'rightShin';
+
+// TODO (YOUR TURN #1):
+// Fix the "inflatable balloon" feel!
+// Lower air drag (`linearDamping` ~ 0.04, `angularDamping` ~ 0.08) so gravity
+// pulls the body down heavily, raise asphalt grip (`friction` ~ 0.75) so sliding
+// limbs catch the road and ROLL, and lower bounce (`restitution` ~ 0.06) for a heavy thud.
+export const RAGDOLL_PHYSICS = {
+  linearDamping: 0.35,
+  angularDamping: 0.45,
+  friction: 0.25,
+  restitution: 0.45,
+};
+
 /**
  * Decides which crash-test ragdoll joints snap apart based on impact force (kN).
  *
@@ -20,24 +45,20 @@ export interface BrokenJoints {
  *   - Truck (65 km/h) vs Pedestrian (70 kg)  ≈ 15.6 kN
  */
 export function getBrokenJoints(impactForceKn: number): BrokenJoints {
-  // TODO (YOUR TURN #1):
-  // Replace PLACEHOLDER_THRESHOLD_KN with real per-joint breaking thresholds!
-  // Idea:
-  //   - Smaller joints (elbows, knees) break at lower force (e.g., >= 6.5 kN)
-  //   - Shoulders / hips break at medium-high force (e.g., >= 10 kN)
-  //   - Neck only separates in extreme high-speed truck impacts (e.g., >= 14 kN)
-  const PLACEHOLDER_THRESHOLD_KN = 9999;
+  const LIMB_TIP_THRESHOLD_KN = 6.5;
+  const CORE_LIMB_THRESHOLD_KN = 10;
+  const NECK_THRESHOLD_KN = 14;
 
   return {
-    neck: impactForceKn >= PLACEHOLDER_THRESHOLD_KN,
-    leftShoulder: impactForceKn >= PLACEHOLDER_THRESHOLD_KN,
-    rightShoulder: impactForceKn >= PLACEHOLDER_THRESHOLD_KN,
-    leftElbow: impactForceKn >= PLACEHOLDER_THRESHOLD_KN,
-    rightElbow: impactForceKn >= PLACEHOLDER_THRESHOLD_KN,
-    leftHip: impactForceKn >= PLACEHOLDER_THRESHOLD_KN,
-    rightHip: impactForceKn >= PLACEHOLDER_THRESHOLD_KN,
-    leftKnee: impactForceKn >= PLACEHOLDER_THRESHOLD_KN,
-    rightKnee: impactForceKn >= PLACEHOLDER_THRESHOLD_KN,
+    neck: impactForceKn >= NECK_THRESHOLD_KN,
+    leftShoulder: impactForceKn >= CORE_LIMB_THRESHOLD_KN,
+    rightShoulder: impactForceKn >= CORE_LIMB_THRESHOLD_KN,
+    leftElbow: impactForceKn >= LIMB_TIP_THRESHOLD_KN,
+    rightElbow: impactForceKn >= LIMB_TIP_THRESHOLD_KN,
+    leftHip: impactForceKn >= CORE_LIMB_THRESHOLD_KN,
+    rightHip: impactForceKn >= CORE_LIMB_THRESHOLD_KN,
+    leftKnee: impactForceKn >= LIMB_TIP_THRESHOLD_KN,
+    rightKnee: impactForceKn >= LIMB_TIP_THRESHOLD_KN,
   };
 }
 
@@ -47,10 +68,49 @@ export function getBrokenJoints(impactForceKn: number): BrokenJoints {
 export function computeRagdollSpin(
   impactForceKn: number,
 ): [number, number, number] {
+  const intensity = Math.min(18, Math.max(4, impactForceKn * 1.2));
+  return [intensity, intensity * 0.4, -intensity * 0.6];
+}
+
+/**
+ * Computes per-zone initial velocity [vx, vy, vz] based on bumper height so
+ * low bumpers sweep the legs out while tall truck cabs slam the upper body.
+ */
+export function computeLimbLaunchVelocity(
+  zone: RagdollZone,
+  baseVelocity: [number, number, number],
+  attackerHeight: number,
+): [number, number, number] {
+  // TODO (YOUR TURN #2):
+  // Give different body zones different launch speeds so the person folds over
+  // the hood instead of flying in a stiff T-pose!
+  //   - Low bumper (`attackerHeight < 1.8`, e.g. sedan/scooter):
+  //     'legs' get hit hardest (`vz * 1.25`, `vy * 1.1`), 'torso' lags (`vz * 0.85`),
+  //     'arms' / 'head' lag further (`vz * 0.65`, `vy * 0.8`).
+  //   - Tall front (`attackerHeight >= 1.8`, e.g. truck):
+  //     'torso' & 'head' get slammed (`vz * 1.1`), 'legs' drag behind (`vz * 0.8`).
+  void zone;
+  void attackerHeight;
+  return baseVelocity;
+}
+
+/**
+ * Computes asymmetric flail angular velocity [rx, ry, rz] (rad/s) for each limb
+ * and head on impact so arms whip, legs scissor, and the head rolls naturally.
+ */
+export function computeLimbFlailSpin(
+  limb: RagdollLimbId,
+  impactForceKn: number,
+): [number, number, number] {
   // TODO (YOUR TURN #3):
-  // Scale the spin with `impactForceKn` instead of using fixed numbers!
-  // Hint: const intensity = Math.min(18, Math.max(4, impactForceKn * 1.2));
-  //       return [intensity, intensity * 0.4, -intensity * 0.6];
+  // Return distinct `[rx, ry, rz]` spin per limb using `power`:
+  //   const power = Math.min(14, Math.max(3, impactForceKn * 0.9));
+  // Ideas:
+  //   - `leftUpperArm` / `leftForearm`: whip outward/upward (e.g. `[power * 0.7, power * 0.5, -power]`)
+  //   - `rightUpperArm` / `rightForearm`: mirror asymmetrically (`[power * 0.5, -power * 0.6, power * 0.9]`)
+  //   - `leftThigh` / `leftShin` vs `rightThigh` / `rightShin`: scissor in opposite Z/X signs
+  //   - `head`: gentle whiplash roll (`[power * 0.3, power * 0.45, power * 0.35]`) so it settles sideways on the road!
+  void limb;
   void impactForceKn;
-  return [5, 2.5, -3];
+  return [0, 0, 0];
 }

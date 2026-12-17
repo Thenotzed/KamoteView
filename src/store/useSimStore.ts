@@ -29,6 +29,7 @@ function makeEntity(
   road: RoadConfig,
   speed = 0,
   isDashcamHost = false,
+  isTargetPovHost = false,
 ): SimEntity {
   const x = getLaneCenterX(laneIndex, road);
   const y = ENTITY_PRESETS[kind].size[1] / 2 + 0.05;
@@ -38,6 +39,7 @@ function makeEntity(
     startPosition: [x, y, z],
     speed,
     isDashcamHost,
+    isTargetPovHost,
   };
 }
 
@@ -52,7 +54,7 @@ function buildEntities(
 
   return [
     makeEntity('driver-vehicle', vehicle, activeLane, 34, road, speedMs, true),
-    makeEntity('target-entity', target, activeLane, 6, road, 0),
+    makeEntity('target-entity', target, activeLane, 6, road, 0, false, true),
   ];
 }
 
@@ -76,6 +78,7 @@ interface SimState {
   road: RoadConfig;
   entities: SimEntity[];
   lastImpact: ImpactReport | null;
+  lastImpactAtMs: number | null;
   liveSpeedKmh: number;
   driverStatus: DriverStatus;
 
@@ -112,6 +115,7 @@ export const useSimStore = create<SimState>((set) => ({
     INITIAL_SPEED_KMH,
   ),
   lastImpact: null,
+  lastImpactAtMs: null,
   liveSpeedKmh: INITIAL_SPEED_KMH,
   driverStatus: 'ready',
 
@@ -119,7 +123,12 @@ export const useSimStore = create<SimState>((set) => ({
 
   toggleCamera: () =>
     set((state) => ({
-      cameraMode: state.cameraMode === 'orbit' ? 'dashcam' : 'orbit',
+      cameraMode:
+        state.cameraMode === 'orbit'
+          ? 'dashcam'
+          : state.cameraMode === 'dashcam'
+            ? 'target'
+            : 'orbit',
     })),
 
   toggleRunning: () =>
@@ -132,6 +141,7 @@ export const useSimStore = create<SimState>((set) => ({
       isRunning: false,
       resetCount: state.resetCount + 1,
       lastImpact: null,
+      lastImpactAtMs: null,
       liveSpeedKmh: state.vehicleSpeedKmh,
       driverStatus: 'ready',
       entities: buildEntities(
@@ -152,6 +162,7 @@ export const useSimStore = create<SimState>((set) => ({
         isRunning: false,
         resetCount: state.resetCount + 1,
         lastImpact: null,
+        lastImpactAtMs: null,
         liveSpeedKmh: state.vehicleSpeedKmh,
         driverStatus: 'ready',
         entities: buildEntities(
@@ -173,6 +184,7 @@ export const useSimStore = create<SimState>((set) => ({
         isRunning: false,
         resetCount: state.resetCount + 1,
         lastImpact: null,
+        lastImpactAtMs: null,
         liveSpeedKmh: speedKmh,
         driverStatus: 'ready',
         entities: buildEntities(state.road, kind, state.selectedTarget, speedKmh),
@@ -186,6 +198,7 @@ export const useSimStore = create<SimState>((set) => ({
       isRunning: false,
       resetCount: state.resetCount + 1,
       lastImpact: null,
+      lastImpactAtMs: null,
       liveSpeedKmh: state.vehicleSpeedKmh,
       driverStatus: 'ready',
       entities: buildEntities(
@@ -203,6 +216,7 @@ export const useSimStore = create<SimState>((set) => ({
       isRunning: false,
       resetCount: state.resetCount + 1,
       lastImpact: null,
+      lastImpactAtMs: null,
       liveSpeedKmh: kmh,
       driverStatus: 'ready',
       entities: buildEntities(
@@ -229,6 +243,7 @@ export const useSimStore = create<SimState>((set) => ({
         isRunning: false,
         resetCount: state.resetCount + 1,
         lastImpact: null,
+        lastImpactAtMs: null,
         liveSpeedKmh: scenario.speedKmh,
         driverStatus: 'ready',
         entities: buildEntities(
@@ -246,6 +261,7 @@ export const useSimStore = create<SimState>((set) => ({
       isRunning: false,
       resetCount: state.resetCount + 1,
       lastImpact: null,
+      lastImpactAtMs: null,
       liveSpeedKmh: state.vehicleSpeedKmh,
       driverStatus: 'ready',
     })),
@@ -256,6 +272,7 @@ export const useSimStore = create<SimState>((set) => ({
       isRunning: false,
       resetCount: state.resetCount + 1,
       lastImpact: null,
+      lastImpactAtMs: null,
       liveSpeedKmh: state.vehicleSpeedKmh,
       driverStatus: 'ready',
       entities: buildEntities(
@@ -266,7 +283,8 @@ export const useSimStore = create<SimState>((set) => ({
       ),
     })),
 
-  recordImpact: (report) => set({ lastImpact: report }),
+  recordImpact: (report) =>
+    set({ lastImpact: report, lastImpactAtMs: performance.now() }),
 
   setDriverTelemetry: (speedKmh, status) =>
     set((state) => {

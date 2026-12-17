@@ -8,3 +8,12 @@ body,
   margin: 0;
   padding: 0;
 }
+
+/*
+  TODO (YOUR TURN #1 — Part 2 of 2):
+  Uncomment `image-rendering: pixelated;` below so the low-res 0.5 DPR canvas
+  scales up with sharp retro PS1 pixels instead of blurry bilinear smoothing!
+*/
+.ps1-canvas canvas {
+image-rendering: pixelated; 
+}

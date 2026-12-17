@@ -76,44 +76,44 @@ export function HumanMesh({ height, color }: HumanMeshProps) {
   return (
     <group>
       <mesh position={parts.head.offset} castShadow>
-        <boxGeometry args={parts.head.size} />
-        <meshStandardMaterial color="#fdba74" />
+        <icosahedronGeometry args={[parts.head.size[0] * 0.56, 1]} />
+        <meshStandardMaterial color="#fdba74" flatShading />
       </mesh>
       <mesh position={parts.torso.offset} castShadow>
         <boxGeometry args={parts.torso.size} />
-        <meshStandardMaterial color={color} />
+        <meshStandardMaterial color={color} flatShading />
       </mesh>
       <mesh position={parts.leftUpperArm.offset} castShadow>
         <boxGeometry args={parts.leftUpperArm.size} />
-        <meshStandardMaterial color={color} />
+        <meshStandardMaterial color={color} flatShading />
       </mesh>
       <mesh position={parts.leftForearm.offset} castShadow>
         <boxGeometry args={parts.leftForearm.size} />
-        <meshStandardMaterial color="#fdba74" />
+        <meshStandardMaterial color="#fdba74" flatShading />
       </mesh>
       <mesh position={parts.rightUpperArm.offset} castShadow>
         <boxGeometry args={parts.rightUpperArm.size} />
-        <meshStandardMaterial color={color} />
+        <meshStandardMaterial color={color} flatShading />
       </mesh>
       <mesh position={parts.rightForearm.offset} castShadow>
         <boxGeometry args={parts.rightForearm.size} />
-        <meshStandardMaterial color="#fdba74" />
+        <meshStandardMaterial color="#fdba74" flatShading />
       </mesh>
       <mesh position={parts.leftThigh.offset} castShadow>
         <boxGeometry args={parts.leftThigh.size} />
-        <meshStandardMaterial color="#1e293b" />
+        <meshStandardMaterial color="#1e293b" flatShading />
       </mesh>
       <mesh position={parts.leftShin.offset} castShadow>
         <boxGeometry args={parts.leftShin.size} />
-        <meshStandardMaterial color="#334155" />
+        <meshStandardMaterial color="#334155" flatShading />
       </mesh>
       <mesh position={parts.rightThigh.offset} castShadow>
         <boxGeometry args={parts.rightThigh.size} />
-        <meshStandardMaterial color="#1e293b" />
+        <meshStandardMaterial color="#1e293b" flatShading />
       </mesh>
       <mesh position={parts.rightShin.offset} castShadow>
         <boxGeometry args={parts.rightShin.size} />
-        <meshStandardMaterial color="#334155" />
+        <meshStandardMaterial color="#334155" flatShading />
       </mesh>
     </group>
   );

@@ -21,25 +21,25 @@ export function CommuterTricycleMesh({ size, color }: ModelProps) {
       {/* Connecting chassis crossbars */}
       <mesh position={[0, groundY + 0.28, 0.1]} castShadow>
         <boxGeometry args={[w * 0.65, 0.08, 0.9]} />
-        <meshStandardMaterial color="#334155" />
+        <meshStandardMaterial color="#334155" flatShading />
       </mesh>
 
       {/* Sidecar lower passenger tub */}
       <mesh position={[sidecarX, groundY + 0.56, 0.08]} castShadow receiveShadow>
         <boxGeometry args={[0.78, 0.58, 1.38]} />
-        <meshStandardMaterial color={color} />
+        <meshStandardMaterial color={color} flatShading />
       </mesh>
 
       {/* Sidecar windshield */}
       <mesh position={[sidecarX, groundY + 1.05, -0.45]}>
         <boxGeometry args={[0.72, 0.42, 0.08]} />
-        <meshStandardMaterial color="#93c5fd" transparent opacity={0.7} />
+        <meshStandardMaterial color="#93c5fd" transparent opacity={0.7} flatShading />
       </mesh>
 
       {/* Sidecar canopy roof */}
       <mesh position={[sidecarX, groundY + 1.44, 0.08]} castShadow>
         <boxGeometry args={[0.84, 0.08, 1.46]} />
-        <meshStandardMaterial color="#1e293b" />
+        <meshStandardMaterial color="#1e293b" flatShading />
       </mesh>
 
       {/* Roof support pillars */}
@@ -49,7 +49,7 @@ export function CommuterTricycleMesh({ size, color }: ModelProps) {
       ].map(([x, z], idx) => (
         <mesh key={idx} position={[x, groundY + 1.12, z]}>
           <boxGeometry args={[0.06, 0.62, 0.06]} />
-          <meshStandardMaterial color="#475569" />
+          <meshStandardMaterial color="#475569" flatShading />
         </mesh>
       ))}
 
@@ -60,7 +60,7 @@ export function CommuterTricycleMesh({ size, color }: ModelProps) {
         castShadow
       >
         <cylinderGeometry args={[wheelR, wheelR, 0.14, 12]} />
-        <meshStandardMaterial color="#111827" />
+        <meshStandardMaterial color="#111827" flatShading />
       </mesh>
     </group>
   );
@@ -86,24 +86,24 @@ export function CargoTricycleMesh({ size, color }: ModelProps) {
       {/* Connecting chassis crossbars */}
       <mesh position={[0, groundY + 0.3, 0.05]} castShadow>
         <boxGeometry args={[w * 0.65, 0.1, 1.0]} />
-        <meshStandardMaterial color="#334155" />
+        <meshStandardMaterial color="#334155" flatShading />
       </mesh>
 
       {/* Flatbed cargo floor */}
       <mesh position={[bedX, groundY + 0.44, 0.06]} castShadow receiveShadow>
         <boxGeometry args={[0.92, 0.12, 1.65]} />
-        <meshStandardMaterial color={color} />
+        <meshStandardMaterial color={color} flatShading />
       </mesh>
 
       {/* Front & side low cargo railings */}
       <mesh position={[bedX, groundY + 0.64, -0.72]} castShadow>
         <boxGeometry args={[0.92, 0.3, 0.08]} />
-        <meshStandardMaterial color="#475569" />
+        <meshStandardMaterial color="#475569" flatShading />
       </mesh>
       {[bedX - 0.42, bedX + 0.42].map((x, idx) => (
         <mesh key={idx} position={[x, groundY + 0.64, 0.06]} castShadow>
           <boxGeometry args={[0.08, 0.3, 1.65]} />
-          <meshStandardMaterial color="#475569" />
+          <meshStandardMaterial color="#475569" flatShading />
         </mesh>
       ))}
 
@@ -114,7 +114,7 @@ export function CargoTricycleMesh({ size, color }: ModelProps) {
         castShadow
       >
         <cylinderGeometry args={[wheelR, wheelR, 0.16, 12]} />
-        <meshStandardMaterial color="#111827" />
+        <meshStandardMaterial color="#111827" flatShading />
       </mesh>
     </group>
   );

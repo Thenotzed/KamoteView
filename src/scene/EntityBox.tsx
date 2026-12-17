@@ -25,12 +25,14 @@ interface RagdollActivation {
   position: [number, number, number];
   velocity: [number, number, number];
   impactForceKn: number;
+  attackerHeight: number;
 }
 
 interface BodyUserData {
   kind?: EntityKind;
   mass?: number;
   label?: string;
+  height?: number;
 }
 
 // Reusable vectors created once outside useFrame so we don't allocate memory 60 times/sec
@@ -38,6 +40,10 @@ const tempPos = new THREE.Vector3();
 const tempForward = new THREE.Vector3();
 const tempQuat = new THREE.Quaternion();
 const tempLookTarget = new THREE.Vector3();
+const FACE_ONCOMING_QUAT = new THREE.Quaternion().setFromAxisAngle(
+  new THREE.Vector3(0, 1, 0),
+  Math.PI,
+);
 
 /** Driver reaction delay (seconds) after impact before emergency braking kicks in */
 const BRAKE_REACTION_SEC = 0.25;
@@ -137,7 +143,25 @@ export function EntityBox({ entity }: EntityBoxProps) {
       camera.position.y += h * 0.35;
 
       tempLookTarget.copy(camera.position).addScaledVector(tempForward, 20);
+      camera.up.set(0, 1, 0);
       camera.lookAt(tempLookTarget);
+    }
+
+    // Sync head-level camera when Target / Pedestrian POV is active (pre-ragdoll)
+    if (entity.isTargetPovHost && cameraMode === 'target') {
+      const t = body.translation();
+      const r = body.rotation();
+
+      tempPos.set(t.x, t.y, t.z);
+      tempQuat.set(r.x, r.y, r.z, r.w);
+      tempForward.set(0, 0, 1).applyQuaternion(tempQuat);
+
+      camera.position
+        .copy(tempPos)
+        .addScaledVector(tempForward, l * 0.35);
+      camera.position.y += h * 0.35;
+
+      camera.quaternion.copy(tempQuat).multiply(FACE_ONCOMING_QUAT);
     }
   });
 
@@ -193,14 +217,16 @@ export function EntityBox({ entity }: EntityBoxProps) {
     if (!isHuman || ragdollState) return;
 
     const t = body.translation();
+    const attackerHeight = otherData?.height ?? 1.45;
     setRagdollState({
       position: [t.x, t.y, t.z],
       velocity: [
-        otherVel.x * 0.9,
-        Math.max(3.2, Math.abs(otherVel.z) * 0.3),
-        otherVel.z * 1.1,
+        otherVel.x * 0.9 + 0.45,
+        Math.min(3.0, Math.max(1.1, Math.abs(otherVel.z) * 0.14)),
+        otherVel.z * 1.05,
       ],
       impactForceKn,
+      attackerHeight,
     });
   };
 
@@ -213,6 +239,8 @@ export function EntityBox({ entity }: EntityBoxProps) {
         height={h}
         mass={preset.mass}
         color={preset.color}
+        isTargetPovHost={entity.isTargetPovHost}
+        attackerHeight={ragdollState.attackerHeight}
       />
     );
   }
@@ -223,7 +251,12 @@ export function EntityBox({ entity }: EntityBoxProps) {
       name={entity.id}
       position={entity.startPosition}
       colliders={false}
-      userData={{ kind: entity.kind, mass: preset.mass, label: preset.label }}
+      userData={{
+        kind: entity.kind,
+        mass: preset.mass,
+        label: preset.label,
+        height: h,
+      }}
       onCollisionEnter={handleCollisionEnter}
     >
       <CuboidCollider

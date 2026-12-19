@@ -2,6 +2,13 @@ import type { ImpactReport } from '../types/simulation';
 
 const GRAVITY = 9.81;
 
+/**
+ * Shared human brake reaction delay (seconds) after impact.
+ * Gives a clear Stage 2 "carry on the hood/windshield" beat before
+ * emergency braking kicks in for Stage 3 (inertia brake launch).
+ */
+export const BRAKE_REACTION_SEC = 0.30;
+
 function round1(value: number): number {
   return Math.round(value * 10) / 10;
 }
@@ -12,7 +19,7 @@ function round1(value: number): number {
  */
 export function getBrakingDeceleration(
   massKg: number,
-  surfaceFriction = 0.78,
+  surfaceFriction = 0.85,
 ): number {
   const weightFactor = Math.max(
     0.45,
@@ -73,9 +80,9 @@ export function computeCollisionReport({
   const peakForceKn = (reducedMass * relSpeed) / pulseSeconds / 1000;
   const targetPeakG = targetDeltaV / (GRAVITY * pulseSeconds);
 
-  // Reaction time (0.25 s) + braking distance after impact
+  // Reaction time + braking distance after impact (matches EntityBox physics)
   const brakingDecel = getBrakingDeceleration(attackerMass);
-  const reactionDistance = postSpeedMs * 0.25;
+  const reactionDistance = postSpeedMs * BRAKE_REACTION_SEC;
   const estBrakingMeters =
     reactionDistance + (postSpeedMs * postSpeedMs) / (2 * brakingDecel);
 

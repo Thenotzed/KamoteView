@@ -9,9 +9,15 @@ import {
 import * as THREE from 'three';
 import { ENTITY_PRESETS } from '../data/presets';
 import {
+  BRAKE_REACTION_SEC,
   computeCollisionReport,
   getBrakingDeceleration,
 } from '../physics/collisionMath';
+import {
+  computeBaseRagdollLaunch,
+  computeSafeRagdollSpawn,
+  isHoodedVehicle,
+} from '../physics/ragdollMath';
 import { useSimStore } from '../store/useSimStore';
 import type { DriverStatus, EntityKind, SimEntity } from '../types/simulation';
 import { EntityMesh } from './models/EntityMesh';
@@ -44,9 +50,6 @@ const FACE_ONCOMING_QUAT = new THREE.Quaternion().setFromAxisAngle(
   new THREE.Vector3(0, 1, 0),
   Math.PI,
 );
-
-/** Driver reaction delay (seconds) after impact before emergency braking kicks in */
-const BRAKE_REACTION_SEC = 0.25;
 
 /**
  * A single physics-enabled entity (vehicle, barrier, pedestrian, etc.).
@@ -218,13 +221,18 @@ export function EntityBox({ entity }: EntityBoxProps) {
 
     const t = body.translation();
     const attackerHeight = otherData?.height ?? 1.45;
+    // Stage 1 -> Stage 2 -> Stage 3:
+    // Hooded vehicles launch slower than the car (`vz * 0.62`) + lift over the hood edge
+    // so the ragdoll wraps onto the hood/windshield, rides during BRAKE_REACTION_SEC (0.35s),
+    // then slides forward off the slick hood when emergency braking kicks in!
+    const launchVelocity = computeBaseRagdollLaunch(
+      otherVel,
+      otherData?.kind,
+      attackerHeight,
+    );
     setRagdollState({
-      position: [t.x, t.y, t.z],
-      velocity: [
-        otherVel.x * 0.9 + 0.45,
-        Math.min(3.0, Math.max(1.1, Math.abs(otherVel.z) * 0.14)),
-        otherVel.z * 1.05,
-      ],
+      position: computeSafeRagdollSpawn(t, otherVel, otherData?.kind),
+      velocity: launchVelocity,
       impactForceKn,
       attackerHeight,
     });
@@ -245,11 +253,22 @@ export function EntityBox({ entity }: EntityBoxProps) {
     );
   }
 
+  const isHooded = isHoodedVehicle(entity.kind);
+  // 2-box stepped collider dimensions for hooded vehicles (matches SedanMesh proportions)
+  const hoodHeight = h * 0.55;
+  const hoodHalfH = hoodHeight / 2;
+  const hoodCenterY = -h / 2 + hoodHalfH;
+
+  const cabinHeight = h * 0.45;
+  const cabinHalfH = cabinHeight / 2;
+  const cabinCenterY = -h / 2 + hoodHeight + cabinHalfH;
+
   return (
     <RigidBody
       ref={bodyRef}
       name={entity.id}
       position={entity.startPosition}
+      ccd
       colliders={false}
       userData={{
         kind: entity.kind,
@@ -259,12 +278,43 @@ export function EntityBox({ entity }: EntityBoxProps) {
       }}
       onCollisionEnter={handleCollisionEnter}
     >
-      <CuboidCollider
-        args={[w / 2, h / 2, l / 2]}
-        mass={preset.mass}
-        friction={0.65}
-        restitution={0.12}
-      />
+      {isHooded ? (
+        <>
+          {/*
+            Collider 1: Lower Chassis + Front Hood + Tires.
+            Low friction (0.22) lets a body riding the hood slide forward off the nose
+            when the car brakes hard (~7.65 m/s^2) during Stage 3 (Brake Launch).
+            The car's own braking is driven in useFrame, so this doesn't weaken car brakes!
+          */}
+          <CuboidCollider
+            position={[0, hoodCenterY, 0]}
+            args={[w / 2, hoodHalfH, l / 2]}
+            mass={preset.mass * 0.8}
+            friction={0.34}
+            restitution={0}
+          />
+          {/*
+            Collider 2: Recessed Cabin + Windshield Backstop.
+            Shifted back (+Z = l * 0.06) to leave an open hood shelf in front of the
+            windshield matching SedanMesh. Stops the ragdoll's backward wrap slide (Stage 2).
+          */}
+          <CuboidCollider
+            position={[0, cabinCenterY, l * 0.06]}
+            args={[(w * 0.84) / 2, cabinHalfH, (l * 0.48) / 2]}
+            mass={preset.mass * 0.2}
+            friction={0.25}
+            restitution={0}
+          />
+        </>
+      ) : (
+        /* Flat-front vehicles (truck, van, barrier) & other entities stay 1 box wall */
+        <CuboidCollider
+          args={[w / 2, h / 2, l / 2]}
+          mass={preset.mass}
+          friction={0.65}
+          restitution={0.12}
+        />
+      )}
       <EntityMesh
         kind={entity.kind}
         size={preset.size}

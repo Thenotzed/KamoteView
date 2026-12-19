@@ -3,7 +3,6 @@ import { useFrame, useThree } from '@react-three/fiber';
 import {
   BallCollider,
   CapsuleCollider,
-  CuboidCollider,
   RigidBody,
   RoundCuboidCollider,
   useRevoluteJoint,
@@ -11,7 +10,9 @@ import {
   type RapierRigidBody,
 } from '@react-three/rapier';
 import * as THREE from 'three';
+import type { RevoluteImpulseJoint } from '@dimforge/rapier3d-compat';
 import {
+  GROUND_SCRUB,
   RAGDOLL_PHYSICS,
   computeLimbFlailSpin,
   computeLimbLaunchVelocity,
@@ -20,6 +21,7 @@ import {
   type RagdollLimbId,
   type RagdollZone,
 } from '../physics/ragdollMath';
+import { EUPHORIA_TUNING, computeEuphoriaReflex } from '../physics/euphoriaBrain';
 import { useSimStore } from '../store/useSimStore';
 import { getHumanPartLayout } from './models/HumanMesh';
 
@@ -50,6 +52,9 @@ function roundTorsoArgs(size: Vec3): [number, number, number, number] {
 const headPos = new THREE.Vector3();
 const headQuat = new THREE.Quaternion();
 const headForward = new THREE.Vector3();
+const tempHeadPos = new THREE.Vector3();
+const tempArmPos = new THREE.Vector3();
+const tempPullDir = new THREE.Vector3();
 const FACE_ONCOMING_QUAT = new THREE.Quaternion().setFromAxisAngle(
   new THREE.Vector3(0, 1, 0),
   Math.PI,
@@ -79,10 +84,12 @@ function SphericalJointLink({
   return null;
 }
 
+type JointHolderRef = RefObject<RefObject<RevoluteImpulseJoint | undefined> | null>;
+
 /**
  * Helper wrapper around `useRevoluteJoint` (hinge: elbows & knees).
- * `axis` is the rotation axis ([1, 0, 0] = bend forward/backward around X).
- * `limits` = [minRadians, maxRadians] so elbows and knees only bend naturally.
+ * Exposes the live Rapier joint handle through `jointHolderRef` so our
+ * Mini-Euphoria reflex controller can drive its spring-damper muscle motor!
  */
 function RevoluteJointLink({
   bodyA,
@@ -91,6 +98,7 @@ function RevoluteJointLink({
   anchorB,
   axis,
   limits,
+  jointHolderRef,
 }: {
   bodyA: RefObject<RapierRigidBody>;
   bodyB: RefObject<RapierRigidBody>;
@@ -98,8 +106,18 @@ function RevoluteJointLink({
   anchorB: Vec3;
   axis: Vec3;
   limits: [number, number];
+  jointHolderRef?: JointHolderRef;
 }) {
-  useRevoluteJoint(bodyA, bodyB, [anchorA, anchorB, axis, limits]);
+  const joint = useRevoluteJoint(bodyA, bodyB, [anchorA, anchorB, axis, limits]);
+
+  useEffect(() => {
+    if (!jointHolderRef) return;
+    jointHolderRef.current = joint;
+    return () => {
+      jointHolderRef.current = null;
+    };
+  }, [joint, jointHolderRef]);
+
   return null;
 }
 
@@ -120,12 +138,12 @@ export function RagdollBody({
 }: RagdollBodyProps) {
   const { camera } = useThree();
   const parts = useMemo(() => getHumanPartLayout(height), [height]);
-  const broken = useMemo(() => getBrokenJoints(impactForceKn), [impactForceKn]);
+  const broken = useMemo(
+    () => getBrokenJoints(impactForceKn, mass),
+    [impactForceKn, mass],
+  );
   const s = height / 1.2;
   const headRadius = parts.head.size[0] * 0.56;
-  // Delete these 2 lines once you complete TODO #4!
-  void BallCollider;
-  void headRadius;
 
   const torsoRef = useRef<RapierRigidBody>(null!);
   const headRef = useRef<RapierRigidBody>(null!);
@@ -137,6 +155,14 @@ export function RagdollBody({
   const leftShinRef = useRef<RapierRigidBody>(null!);
   const rightThighRef = useRef<RapierRigidBody>(null!);
   const rightShinRef = useRef<RapierRigidBody>(null!);
+  const hasLandedRef = useRef(false);
+  const airTimeRef = useRef(0);
+
+  // Live Rapier joint handles for Mini-Euphoria muscle motors
+  const leftElbowJoint = useRef<RefObject<RevoluteImpulseJoint | undefined> | null>(null);
+  const rightElbowJoint = useRef<RefObject<RevoluteImpulseJoint | undefined> | null>(null);
+  const leftKneeJoint = useRef<RefObject<RevoluteImpulseJoint | undefined> | null>(null);
+  const rightKneeJoint = useRef<RefObject<RevoluteImpulseJoint | undefined> | null>(null);
 
   // Transfer crash momentum to all 10 limbs on spawn + spin torso & flail limbs
   useEffect(() => {
@@ -205,9 +231,226 @@ export function RagdollBody({
     }
   }, [initialVelocity, impactForceKn, broken, mass, attackerHeight]);
 
-  useFrame(() => {
-    if (!isTargetPovHost) return;
-    if (useSimStore.getState().cameraMode !== 'target') return;
+  useFrame((_, delta) => {
+    const { isRunning, cameraMode } = useSimStore.getState();
+    const dt = Math.min(delta, 0.05);
+
+    if (isRunning && torsoRef.current) {
+      airTimeRef.current += dt;
+      const torsoT = torsoRef.current.translation();
+      const torsoV = torsoRef.current.linvel();
+
+      // Latch heavy native Rapier damping permanently once the torso lands on
+      // asphalt (after the initial launch window). Never un-latches on small hops!
+      if (
+        !hasLandedRef.current &&
+        airTimeRef.current >= GROUND_SCRUB.minAirTimeSec &&
+        torsoT.y < GROUND_SCRUB.groundHeightM
+      ) {
+        hasLandedRef.current = true;
+        const limbRefs = [
+          torsoRef,
+          headRef,
+          leftUpperArmRef,
+          leftForearmRef,
+          rightUpperArmRef,
+          rightForearmRef,
+          leftThighRef,
+          leftShinRef,
+          rightThighRef,
+          rightShinRef,
+        ];
+
+        for (const ref of limbRefs) {
+          ref.current?.setLinearDamping(GROUND_SCRUB.linearDamping);
+          ref.current?.setAngularDamping(GROUND_SCRUB.angularDamping);
+        }
+      }
+
+      // Mini-Euphoria Active Ragdoll Reflexes (brace -> protect -> writhe -> relax)
+      const reflex = computeEuphoriaReflex({
+        elapsedSec: airTimeRef.current,
+        impactForceKn,
+        mass,
+        neckBroken: broken.neck,
+        torsoY: torsoT.y,
+        torsoVy: torsoV.y,
+        hasLanded: hasLandedRef.current,
+      });
+
+      const massScale = mass / 30;
+      // Rapier's default motor model is AccelerationBased => stiffness/damping are
+      // MASS-INDEPENDENT (verified headless: child and adult track identically),
+      // so we pass them through untouched. Impulses below DO scale with body size.
+      const stiff = reflex.stiffness;
+      const damp = reflex.damping;
+      // Torque impulses must scale with rotational inertia ~ mass * length^2
+      const inertiaScale = massScale * s * s;
+
+      // Drive unbroken elbow & knee hinge motors inside Rapier's solver
+      leftElbowJoint.current?.current?.configureMotorPosition(
+        reflex.leftElbowTargetRad,
+        stiff,
+        damp,
+      );
+      rightElbowJoint.current?.current?.configureMotorPosition(
+        reflex.rightElbowTargetRad,
+        stiff,
+        damp,
+      );
+      leftKneeJoint.current?.current?.configureMotorPosition(
+        reflex.leftKneeTargetRad,
+        stiff,
+        damp,
+      );
+      rightKneeJoint.current?.current?.configureMotorPosition(
+        reflex.rightKneeTargetRad,
+        stiff,
+        damp,
+      );
+
+      // Catch-Fall Brace: forearms reach down/forward while descending
+      if (reflex.reachDownForce > 0) {
+        const imp = reflex.reachDownForce * dt * massScale;
+        if (!broken.leftShoulder && !broken.leftElbow) {
+          leftForearmRef.current?.applyImpulse(
+            { x: 0, y: -imp, z: -imp * 0.35 },
+            true,
+          );
+        }
+        if (!broken.rightShoulder && !broken.rightElbow) {
+          rightForearmRef.current?.applyImpulse(
+            { x: 0, y: -imp, z: -imp * 0.35 },
+            true,
+          );
+        }
+      }
+
+      // Protect Head / Curl: pull unbroken forearms toward the head/chest
+      if (reflex.protectHeadForce > 0 && headRef.current) {
+        const ht = headRef.current.translation();
+        tempHeadPos.set(ht.x, ht.y, ht.z);
+        const pullMag = reflex.protectHeadForce * dt * massScale;
+
+        if (!broken.leftShoulder && !broken.leftElbow && leftForearmRef.current) {
+          const lt = leftForearmRef.current.translation();
+          tempArmPos.set(lt.x, lt.y, lt.z);
+          tempPullDir.copy(tempHeadPos).sub(tempArmPos).normalize();
+          leftForearmRef.current.applyImpulse(
+            {
+              x: tempPullDir.x * pullMag,
+              y: tempPullDir.y * pullMag,
+              z: tempPullDir.z * pullMag,
+            },
+            true,
+          );
+        }
+        if (!broken.rightShoulder && !broken.rightElbow && rightForearmRef.current) {
+          const rt = rightForearmRef.current.translation();
+          tempArmPos.set(rt.x, rt.y, rt.z);
+          tempPullDir.copy(tempHeadPos).sub(tempArmPos).normalize();
+          rightForearmRef.current.applyImpulse(
+            {
+              x: tempPullDir.x * pullMag,
+              y: tempPullDir.y * pullMag,
+              z: tempPullDir.z * pullMag,
+            },
+            true,
+          );
+        }
+      }
+
+      // Post-Impact Head Writhe (feels alive on the asphalt & in Target POV!)
+      const [hrx, hry, hrz] = reflex.headWritheTorque;
+      if (!broken.neck && (hrx !== 0 || hry !== 0 || hrz !== 0)) {
+        headRef.current?.applyTorqueImpulse(
+          {
+            x: hrx * dt * massScale,
+            y: hry * dt * massScale,
+            z: hrz * dt * massScale,
+          },
+          true,
+        );
+      }
+
+      // Subtle shoulder/torso shift while writhing on the road
+      if (reflex.torsoWritheRoll !== 0) {
+        torsoRef.current.applyTorqueImpulse(
+          { x: 0, y: 0, z: reflex.torsoWritheRoll * dt * massScale },
+          true,
+        );
+      }
+
+      // Spasm: fast irregular twitches on shoulders, hips, torso and head.
+      // Each signal is -1..1; torque impulse = K * signal * inertiaScale * dt.
+      const sp = reflex.spasm;
+      const jt = (k: number, signal: number) => k * signal * inertiaScale * dt;
+      const T = EUPHORIA_TUNING;
+
+      if (!broken.leftShoulder && sp.leftShoulder !== 0) {
+        const a = jt(T.shoulderJerkTorque, sp.leftShoulder);
+        leftUpperArmRef.current?.applyTorqueImpulse(
+          { x: a, y: a * 0.5, z: -a * 0.7 },
+          true,
+        );
+      }
+      if (!broken.rightShoulder && sp.rightShoulder !== 0) {
+        const a = jt(T.shoulderJerkTorque, sp.rightShoulder);
+        rightUpperArmRef.current?.applyTorqueImpulse(
+          { x: -a * 0.8, y: -a * 0.5, z: a * 0.7 },
+          true,
+        );
+      }
+      if (!broken.leftHip && sp.leftHip !== 0) {
+        const a = jt(T.hipJerkTorque, sp.leftHip);
+        leftThighRef.current?.applyTorqueImpulse(
+          { x: -a * 0.9, y: 0, z: a * 0.5 },
+          true,
+        );
+      }
+      if (!broken.rightHip && sp.rightHip !== 0) {
+        const a = jt(T.hipJerkTorque, sp.rightHip);
+        rightThighRef.current?.applyTorqueImpulse(
+          { x: a * 0.75, y: 0, z: -a * 0.5 },
+          true,
+        );
+      }
+      if (sp.torsoArch !== 0 || sp.torsoTwist !== 0) {
+        // Arch = pitch around X (back arches / curls), twist = rotate around Y
+        torsoRef.current.applyTorqueImpulse(
+          {
+            x: jt(T.torsoJerkTorque, sp.torsoArch),
+            y: jt(T.torsoJerkTorque * 0.6, sp.torsoTwist),
+            z: 0,
+          },
+          true,
+        );
+      }
+      if (!broken.neck && (sp.headX !== 0 || sp.headY !== 0 || sp.headZ !== 0)) {
+        headRef.current?.applyTorqueImpulse(
+          {
+            x: jt(T.headJerkTorque, sp.headX),
+            y: jt(T.headJerkTorque * 1.2, sp.headY),
+            z: jt(T.headJerkTorque, sp.headZ),
+          },
+          true,
+        );
+      }
+
+      // Weak left-arm curl/lift off the floor before fading out (Mocap Clip 1, 0:04)
+      if (
+        reflex.armLiftForce > 0 &&
+        !broken.leftShoulder &&
+        !broken.leftElbow
+      ) {
+        leftForearmRef.current?.applyImpulse(
+          { x: 0, y: reflex.armLiftForce * dt * massScale, z: 0 },
+          true,
+        );
+      }
+    }
+
+    if (!isTargetPovHost || cameraMode !== 'target') return;
 
     const head = headRef.current;
     if (!head) return;
@@ -232,9 +475,11 @@ export function RagdollBody({
       <RigidBody
         ref={torsoRef}
         position={addOffset(position, parts.torso.offset)}
+        ccd
         colliders={false}
         linearDamping={RAGDOLL_PHYSICS.linearDamping}
         angularDamping={RAGDOLL_PHYSICS.angularDamping}
+        additionalSolverIterations={6}
       >
         <RoundCuboidCollider
           args={roundTorsoArgs(parts.torso.size)}
@@ -248,35 +493,23 @@ export function RagdollBody({
         </mesh>
       </RigidBody>
 
-      {/*
-        TODO (YOUR TURN #4):
-        Upgrade the head from a flat cube to a rounded head + BallCollider so gravity
-        naturally tilts/rolls the head onto its side when lying on the ground!
-          1. Swap <CuboidCollider ... /> to:
-             <BallCollider args={[headRadius]} mass={mass * 0.14} friction={RAGDOLL_PHYSICS.friction} restitution={RAGDOLL_PHYSICS.restitution} />
-          2. Swap <boxGeometry args={parts.head.size} /> to:
-             <icosahedronGeometry args={[headRadius, 1]} />
-          3. Delete the `void BallCollider; void headRadius;` lines near the top of RagdollBody.
-      */}
+      {/* Rounded head with BallCollider so it rolls naturally onto its side */}
       <RigidBody
         ref={headRef}
         position={addOffset(position, parts.head.offset)}
+        ccd
         colliders={false}
         linearDamping={RAGDOLL_PHYSICS.linearDamping}
         angularDamping={RAGDOLL_PHYSICS.angularDamping}
       >
-        <CuboidCollider
-          args={[
-            parts.head.size[0] / 2,
-            parts.head.size[1] / 2,
-            parts.head.size[2] / 2,
-          ]}
+        <BallCollider
+          args={[headRadius]}
           mass={mass * 0.14}
           friction={RAGDOLL_PHYSICS.friction}
           restitution={RAGDOLL_PHYSICS.restitution}
         />
         <mesh castShadow>
-          <boxGeometry args={parts.head.size} />
+          <icosahedronGeometry args={[headRadius, 1]} />
           <meshStandardMaterial color="#fdba74" flatShading />
         </mesh>
       </RigidBody>
@@ -284,6 +517,7 @@ export function RagdollBody({
       <RigidBody
         ref={leftUpperArmRef}
         position={addOffset(position, parts.leftUpperArm.offset)}
+        ccd
         colliders={false}
         linearDamping={RAGDOLL_PHYSICS.linearDamping}
         angularDamping={RAGDOLL_PHYSICS.angularDamping}
@@ -303,6 +537,7 @@ export function RagdollBody({
       <RigidBody
         ref={leftForearmRef}
         position={addOffset(position, parts.leftForearm.offset)}
+        ccd
         colliders={false}
         linearDamping={RAGDOLL_PHYSICS.linearDamping}
         angularDamping={RAGDOLL_PHYSICS.angularDamping}
@@ -322,6 +557,7 @@ export function RagdollBody({
       <RigidBody
         ref={rightUpperArmRef}
         position={addOffset(position, parts.rightUpperArm.offset)}
+        ccd
         colliders={false}
         linearDamping={RAGDOLL_PHYSICS.linearDamping}
         angularDamping={RAGDOLL_PHYSICS.angularDamping}
@@ -341,6 +577,7 @@ export function RagdollBody({
       <RigidBody
         ref={rightForearmRef}
         position={addOffset(position, parts.rightForearm.offset)}
+        ccd
         colliders={false}
         linearDamping={RAGDOLL_PHYSICS.linearDamping}
         angularDamping={RAGDOLL_PHYSICS.angularDamping}
@@ -360,6 +597,7 @@ export function RagdollBody({
       <RigidBody
         ref={leftThighRef}
         position={addOffset(position, parts.leftThigh.offset)}
+        ccd
         colliders={false}
         linearDamping={RAGDOLL_PHYSICS.linearDamping}
         angularDamping={RAGDOLL_PHYSICS.angularDamping}
@@ -379,6 +617,7 @@ export function RagdollBody({
       <RigidBody
         ref={leftShinRef}
         position={addOffset(position, parts.leftShin.offset)}
+        ccd
         colliders={false}
         linearDamping={RAGDOLL_PHYSICS.linearDamping}
         angularDamping={RAGDOLL_PHYSICS.angularDamping}
@@ -398,6 +637,7 @@ export function RagdollBody({
       <RigidBody
         ref={rightThighRef}
         position={addOffset(position, parts.rightThigh.offset)}
+        ccd
         colliders={false}
         linearDamping={RAGDOLL_PHYSICS.linearDamping}
         angularDamping={RAGDOLL_PHYSICS.angularDamping}
@@ -417,6 +657,7 @@ export function RagdollBody({
       <RigidBody
         ref={rightShinRef}
         position={addOffset(position, parts.rightShin.offset)}
+        ccd
         colliders={false}
         linearDamping={RAGDOLL_PHYSICS.linearDamping}
         angularDamping={RAGDOLL_PHYSICS.angularDamping}
@@ -488,6 +729,7 @@ export function RagdollBody({
           anchorB={[0, parts.leftForearm.size[1] / 2 + 0.01 * s, 0]}
           axis={[1, 0, 0]}
           limits={[-2.2, 0]}
+          jointHolderRef={leftElbowJoint}
         />
       )}
 
@@ -499,6 +741,7 @@ export function RagdollBody({
           anchorB={[0, parts.rightForearm.size[1] / 2 + 0.01 * s, 0]}
           axis={[1, 0, 0]}
           limits={[-2.2, 0]}
+          jointHolderRef={rightElbowJoint}
         />
       )}
 
@@ -510,6 +753,7 @@ export function RagdollBody({
           anchorB={[0, parts.leftShin.size[1] / 2 + 0.01 * s, 0]}
           axis={[1, 0, 0]}
           limits={[0, 2.3]}
+          jointHolderRef={leftKneeJoint}
         />
       )}
 
@@ -521,6 +765,7 @@ export function RagdollBody({
           anchorB={[0, parts.rightShin.size[1] / 2 + 0.01 * s, 0]}
           axis={[1, 0, 0]}
           limits={[0, 2.3]}
+          jointHolderRef={rightKneeJoint}
         />
       )}
     </group>

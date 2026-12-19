@@ -23,7 +23,7 @@ export function Road() {
   return (
     <group>
       {/* Static ground collider: top surface sits right at Y = 0 */}
-      <RigidBody type="fixed" name="road" friction={0.8}>
+      <RigidBody type="fixed" name="road" friction={1.1} restitution={0}>
         <mesh position={[0, -0.25, 0]} receiveShadow>
           <boxGeometry args={[totalWidth + 6, 0.5, roadLength]} />
           <meshStandardMaterial color="#1f2937" flatShading />
